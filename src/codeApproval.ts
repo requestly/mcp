@@ -351,7 +351,12 @@ export async function askHumanToAcceptCode(
     const lines =
       req.action === "create"
         ? [`${what}. Its ${noun}:`, `${noun === "code" ? "Code" : req.added[0].label}: ${req.added[0].value}`]
-        : [`${what}:`, `New: ${req.added[0].value}`, ...(replaced.length ? [`Was: ${replaced[0].value}`] : [])];
+        : [
+            `${what}:`,
+            // Name the field (for example which Replace value), so two changes that read alike differ.
+            `${noun === "code" ? "New" : `New ${req.added[0].label}`}: ${req.added[0].value}`,
+            ...(replaced.length ? [`Was: ${replaced[0].value}`] : []),
+          ];
     const outcome = await askHumanToApprove(server, lines.join("\n"), options);
     return outcome.approved ? unchanged() : outcome;
   }

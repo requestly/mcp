@@ -23,7 +23,7 @@ Redirect and Replace rules ask the same way. A Redirect rule's destination, and 
 - MCP hosts show only a few lines of a prompt (Claude Code shows 3). One short line of plain code (60 characters or fewer) is shown in the prompt itself. Anything else is written to a private file under `~/.requestly-mcp/review/`, which opens in your default text editor and is named in the prompt. Read it there, and edit it if you like: what the file holds when you click Accept is what gets saved (keep its marker lines). The file is deleted afterwards. Set `REQUESTLY_MCP_OPEN_REVIEW_FILE=0` to stop it opening automatically.
 - If you decline, cancel, or don't answer within 5 minutes, nothing is saved.
 - Turning a rule on or off, renaming it, or changing which URLs it matches does not ask: it never adds code you haven't seen.
-- If your host doesn't support elicitation, rules with code, and Redirect or Replace rules, can't be created or edited here; use the [Requestly app](https://app.requestly.io/rules/my-rules). Other rules work as before.
+- If your host doesn't support elicitation, you can't create a rule with code, a Redirect rule or a Replace rule here, or save new or changed code, a new destination, or new from or to values; use the [Requestly app](https://app.requestly.io/rules/my-rules). You can still turn these rules on or off, rename them, or change their URL match. Other rules work as before.
 - When updating a rule, any field you leave out keeps its saved value.
 
 

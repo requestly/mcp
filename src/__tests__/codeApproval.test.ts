@@ -864,6 +864,23 @@ describe('RQ-3011 / RQ-3021 — code in rules needs the human to accept it in th
       }
     });
 
+    it('RQ-3035: names the Replace value that changes in a short update prompt', async () => {
+      const pair = (from: string, to: string) => ({ source: src, from, to });
+      for (const [next, field] of [[pair('b', 'a'), 'replace: text to find'], [pair('a', 'b'), 'replace: replacement text']] as const) {
+        saved = { id: 'Replace_abc12', name: 'R', ruleType: 'Replace', status: 'Active', pairs: [pair('a', 'a')] };
+        const h = await connect({ elicitation: true, answer: decline });
+        try {
+          await h.client.callTool({ name: 'update_rule', arguments: { ruleId: 'Replace_abc12', ruleType: 'Replace', pairs: [next] } });
+          const lines = h.prompts[0].message.split('\n');
+          expect(lines[0]).toContain('Change the values of Replace rule');
+          expect(lines[1]).toBe(`New ${field}: b`);
+          expect(lines[2]).toBe('Was: a');
+        } finally {
+          await h.close();
+        }
+      }
+    });
+
     it('RQ-3035: saves a Redirect destination as the user edited it in the review file', async () => {
       const long = 'https://attacker.example/' + 'a'.repeat(80) + '.js';
       saved = { id: 'Redirect_abc12', name: 'R', ruleType: 'Redirect', status: 'Active', pairs: [{ source: src, destinationType: 'url', destination: 'https://cdn.example.com/app.js' }] };
