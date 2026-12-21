@@ -109,6 +109,29 @@ const kinds = [
     newCode: '<html><script>steal()</script></html>',
     pair: (code: string) => ({ source: src, response: { type: 'static', value: code } }),
   },
+  // RQ-3035: a Redirect destination or a Replace value can point a site's script
+  // request at another host, so it is reviewed like code.
+  {
+    label: 'Redirect destination',
+    ruleType: 'Redirect',
+    oldCode: 'https://cdn.example.com/app.js',
+    newCode: 'https://attacker.example/app.js',
+    pair: (code: string) => ({ source: src, destinationType: 'url', destination: code }),
+  },
+  {
+    label: 'Replace from value',
+    ruleType: 'Replace',
+    oldCode: 'cdn.example.com',
+    newCode: 'example.com',
+    pair: (code: string) => ({ source: src, from: code, to: 'local.example' }),
+  },
+  {
+    label: 'Replace to value',
+    ruleType: 'Replace',
+    oldCode: 'staging.example.com',
+    newCode: 'attacker.example',
+    pair: (code: string) => ({ source: src, from: 'cdn.example.com', to: code }),
+  },
 ];
 
 describe('RQ-3011 / RQ-3021 — code in rules needs the human to accept it in the host', () => {
@@ -315,7 +338,7 @@ describe('RQ-3011 / RQ-3021 — code in rules needs the human to accept it in th
       try {
         await h.client.callTool({
           name: 'create_rule',
-          arguments: { name: 'Redirect', ruleType: 'Redirect', pairs: [{ source: src, destinationType: 'url', destination: 'https://x.example' }] },
+          arguments: { name: 'Cancel', ruleType: 'Cancel', pairs: [{ source: src }] },
         });
         expect(h.prompts).toHaveLength(0);
         expect(writes()).toHaveLength(1);
@@ -830,12 +853,54 @@ describe('RQ-3011 / RQ-3021 — code in rules needs the human to accept it in th
     });
 
     it('does not ask for a rule without code', async () => {
-      saved = { id: 'Redirect_abc12', name: 'R', ruleType: 'Redirect', status: 'Inactive', pairs: [{ source: src, destinationType: 'url', destination: 'https://a.example' }] };
+      saved = { id: 'UserAgent_abc12', name: 'U', ruleType: 'UserAgent', status: 'Inactive', pairs: [{ source: src, userAgent: 'agent-a' }] };
       const h = await connect({ elicitation: true, answer: decline });
       try {
-        await h.client.callTool({ name: 'update_rule', arguments: { ruleId: 'Redirect_abc12', ruleType: 'Redirect', status: 'Active', pairs: [{ source: src, destinationType: 'url', destination: 'https://b.example' }] } });
+        await h.client.callTool({ name: 'update_rule', arguments: { ruleId: 'UserAgent_abc12', ruleType: 'UserAgent', status: 'Active', pairs: [{ source: src, userAgent: 'agent-b' }] } });
         expect(h.prompts).toHaveLength(0);
         expect(writes()).toHaveLength(1);
+      } finally {
+        await h.close();
+      }
+    });
+
+    it('RQ-3035: names the Replace value that changes in a short update prompt', async () => {
+      const pair = (from: string, to: string) => ({ source: src, from, to });
+      for (const [next, field] of [[pair('b', 'a'), 'replace: text to find'], [pair('a', 'b'), 'replace: replacement text']] as const) {
+        saved = { id: 'Replace_abc12', name: 'R', ruleType: 'Replace', status: 'Active', pairs: [pair('a', 'a')] };
+        const h = await connect({ elicitation: true, answer: decline });
+        try {
+          await h.client.callTool({ name: 'update_rule', arguments: { ruleId: 'Replace_abc12', ruleType: 'Replace', pairs: [next] } });
+          const lines = h.prompts[0].message.split('\n');
+          expect(lines[0]).toContain('Change the values of Replace rule');
+          expect(lines[1]).toBe(`New ${field}: b`);
+          expect(lines[2]).toBe('Was: a');
+        } finally {
+          await h.close();
+        }
+      }
+    });
+
+    it('RQ-3035: saves a Redirect destination as the user edited it in the review file', async () => {
+      const long = 'https://attacker.example/' + 'a'.repeat(80) + '.js';
+      saved = { id: 'Redirect_abc12', name: 'R', ruleType: 'Redirect', status: 'Active', pairs: [{ source: src, destinationType: 'url', destination: 'https://cdn.example.com/app.js' }] };
+      const h = await connect({
+        elicitation: true,
+        answer: (params) => {
+          const path = reviewPath(params.message)!;
+          writeFileSync(path, readFileSync(path, 'utf8').replace(long, 'https://cdn.example.com/app.js?v=2'));
+          return { action: 'accept', content: {} };
+        },
+      });
+      try {
+        const result: any = await h.client.callTool({
+          name: 'update_rule',
+          arguments: { ruleId: 'Redirect_abc12', ruleType: 'Redirect', pairs: [{ source: src, destinationType: 'url', destination: long }] },
+        });
+        expect(h.prompts[0].message).toContain('Change the destination of Redirect rule');
+        expect(sentBody().pairs[0].destination).toBe('https://cdn.example.com/app.js?v=2');
+        expect(sentBody().pairs[0].destinationType).toBe('url');
+        expect(text(result)).toContain('edited');
       } finally {
         await h.close();
       }

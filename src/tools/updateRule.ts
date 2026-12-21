@@ -24,7 +24,8 @@ export function registerUpdateRuleTool(server: McpServer) {
         "(name, description, status, pairs) keeps its saved value. If the update adds or changes code " +
         "in a Script, Request or Response rule (inline scripts, script URLs, request/response bodies), " +
         "the user is shown the old and new code (in the MCP host prompt, or in a local file it names, which the user may edit before accepting) and must accept it (an approval prompt " +
-        "the model cannot answer); otherwise nothing is changed. Turning a rule on or off, renaming it, " +
+        "the model cannot answer); otherwise nothing is changed. A new or changed Redirect destination, or " +
+        "Replace from or to value, is reviewed and accepted the same way. Turning a rule on or off, renaming it, " +
         "or changing its URL match does not ask.",
       inputSchema: schema,
       annotations: {
