@@ -179,7 +179,8 @@ describe('Create Rule Tool - Schema Validation per Rule Type', () => {
   // Script, Request and Response rules carry code: they are saved only after the
   // user accepts the code in the host, which needs a connected client. Those paths
   // are covered end to end in codeApproval.test.ts.
-  const CODE_RULE_TYPES = ['Script', 'Request', 'Response'];
+  // RQ-3035: Redirect destinations and Replace values are reviewed the same way.
+  const CODE_RULE_TYPES = ['Script', 'Request', 'Response', 'Redirect', 'Replace'];
 
   for (const tc of ruleTestCases.filter((t) => !CODE_RULE_TYPES.includes(t.name))) {
     it(`creates ${tc.name} rule successfully`, async () => {
@@ -285,13 +286,16 @@ describe('Update Rule Tool - Schema Validation', () => {
     return toolHandler(args);
   }
 
-  it('updates a Redirect rule', async () => {
+  // RQ-3035: a new Redirect destination needs the user's Accept; with no host to ask, nothing is written.
+  it('does not save a new Redirect destination when no host can ask the user to accept it', async () => {
     const result = await callUpdateRuleTool({
       ruleId: 'Redirect_abc12',
       ruleType: 'Redirect',
       pairs: [{ source: validSource, destinationType: 'url', destination: 'https://updated.com' }],
     });
-    expect(result.content[0].text).toContain('success');
+    expect(result.content[0].text).toContain('Not saved');
+    const puts = (globalThis.fetch as any).mock.calls.filter((c: any[]) => c[1]?.method === 'PUT');
+    expect(puts).toHaveLength(0);
   });
 
   it('updates with partial fields (no pairs)', async () => {

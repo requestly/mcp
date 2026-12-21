@@ -20,7 +20,11 @@ import { askHumanToApprove, type ApprovalOutcome } from "./humanApproval.js";
  * - Script rules: each script's value (inline code, or the URL of a script to
  *   load) plus its tag attributes (an `onload` attribute is code too);
  * - Request and Response rules: the body, code or static (a static HTML
- *   response can carry a <script> as well).
+ *   response can carry a <script> as well);
+ * - Redirect rules: the destination, and Replace rules: the from and to values
+ *   (RQ-3035, Security retest of 7 Dec 2026). They hold no code, but pointing a
+ *   site's script request at another host runs that host's code on the site,
+ *   so they are reviewed the same way.
  *
  * Where the human reads the code: hosts show only part of a prompt (Claude Code
  * 2.1.330 shows at most 3 lines, each cut at the terminal width, with no way to
@@ -32,7 +36,23 @@ import { askHumanToApprove, type ApprovalOutcome } from "./humanApproval.js";
  * afterwards.
  */
 
-export const CODE_RULE_TYPES = new Set(["Script", "Request", "Response"]);
+export const CODE_RULE_TYPES = new Set(["Script", "Request", "Response", "Redirect", "Replace"]);
+
+/** The field of a Redirect or Replace pair that is reviewed, with its label. */
+const VALUE_FIELDS: Record<string, Array<{ field: string; label: string }>> = {
+  Redirect: [{ field: "destination", label: "redirect destination" }],
+  Replace: [
+    { field: "from", label: "replace: text to find" },
+    { field: "to", label: "replace: replacement text" },
+  ],
+};
+
+/** What the human reviews in a rule of this type, for prompt wording. */
+function reviewedNoun(ruleType: string): string {
+  if (ruleType === "Redirect") return "destination";
+  if (ruleType === "Replace") return "values";
+  return "code";
+}
 
 /** Longest single line of code shown inside the prompt itself. */
 export const INLINE_CODE_LIMIT = 60;
@@ -52,7 +72,7 @@ export type CodeItem = {
   /** Script tag attributes, when the script has any. */
   attributes?: Attribute[];
   /** Where the value lives in the rule's pairs. */
-  ref: { pair: number; script?: number };
+  ref: { pair: number; script?: number; field?: string };
 };
 
 /** What the user accepted for each reviewed item (possibly edited in the review file). */
@@ -92,6 +112,17 @@ export function codeItems(ruleType: string, pairs: unknown): CodeItem[] {
           ref: { pair: p, script: j },
         });
       });
+    } else if (VALUE_FIELDS[ruleType]) {
+      for (const { field, label } of VALUE_FIELDS[ruleType]) {
+        const value = String(pair?.[field] ?? "");
+        items.push({
+          key: JSON.stringify([ruleType, field, value]),
+          label: ruleType === "Redirect" ? `${label} (${pair?.destinationType ?? "?"})` : label,
+          where,
+          value,
+          ref: { pair: p, field },
+        });
+      }
     } else {
       const part = ruleType === "Request" ? pair?.request : pair?.response;
       if (part && typeof part === "object") {
@@ -135,6 +166,8 @@ export function applyAccepted(ruleType: string, pairs: unknown, items: CodeItem[
       const script = pair.scripts[item.ref.script];
       script.value = a.value;
       if (item.attributes) script.attributes = a.attributes ?? [];
+    } else if (item.ref.field !== undefined) {
+      pair[item.ref.field] = a.value;
     } else {
       (ruleType === "Request" ? pair.request : pair.response).value = a.value;
     }
@@ -301,10 +334,11 @@ export async function askHumanToAcceptCode(
   const shortName = req.name.length > 30 ? req.name.slice(0, 29) + "…" : req.name;
   const name = JSON.stringify(shortName);
   const replaced = req.action === "update" ? req.replaced ?? [] : [];
+  const noun = reviewedNoun(req.ruleType);
   const what =
     req.action === "create"
       ? `Create ${req.ruleType} rule ${name} (saved ${req.status})`
-      : `Change the code of ${req.ruleType} rule ${name} (${req.status})`;
+      : `Change the ${noun} of ${req.ruleType} rule ${name} (${req.status})`;
   const unchanged = (): CodeReviewOutcome => ({
     approved: true,
     accepted: req.added.map((i) => ({ value: i.value, attributes: i.attributes })),
@@ -316,7 +350,7 @@ export async function askHumanToAcceptCode(
   if (inline) {
     const lines =
       req.action === "create"
-        ? [`${what}. Its code:`, `Code: ${req.added[0].value}`]
+        ? [`${what}. Its ${noun}:`, `${noun === "code" ? "Code" : req.added[0].label}: ${req.added[0].value}`]
         : [`${what}:`, `New: ${req.added[0].value}`, ...(replaced.length ? [`Was: ${replaced[0].value}`] : [])];
     const outcome = await askHumanToApprove(server, lines.join("\n"), options);
     return outcome.approved ? unchanged() : outcome;
@@ -328,7 +362,7 @@ export async function askHumanToAcceptCode(
       replaced.map((r, i) => `--- saved ${i + 1} of ${replaced.length}: ${r.label}; runs on ${r.where} ---\n${shownText(r)}`).join("\n")
     : "";
   const review =
-    `Requestly MCP: ${req.action === "create" ? "create" : "change the code of"} ${req.ruleType} rule ` +
+    `Requestly MCP: ${req.action === "create" ? "create" : `change the ${noun} of`} ${req.ruleType} rule ` +
     `${JSON.stringify(req.name)} (status after saving: ${req.status}).\n` +
     `Read the code between the start and end lines. You may edit it: what this file holds when you ` +
     `click Accept is what gets saved. Keep the marker lines as they are.\n\n` +
@@ -346,7 +380,7 @@ export async function askHumanToAcceptCode(
     const outcome = await askHumanToApprove(
       server,
       [
-        `${what}. Review or edit its code in:`,
+        `${what}. Review or edit its ${noun} in:`,
         // Alone on its line so a narrow terminal can't cut the path short.
         file,
         `${lineCount} line${lineCount === 1 ? "" : "s"}, ${charCount} characters. ${warning}The file's code on Accept is saved.`,

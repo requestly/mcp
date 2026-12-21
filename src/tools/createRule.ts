@@ -14,7 +14,8 @@ export function registerCreateRuleTool(server: McpServer) {
       'New rules default to Inactive. A Script, Request or Response rule carries code that runs in the browser ' +
       '(inline scripts, script URLs, request/response bodies): before such a rule is saved, the user is shown ' +
       'the code (in the MCP host prompt, or in a local file it names, which the user may edit before accepting) and must accept it (an approval prompt the model cannot answer). If the user ' +
-      'does not accept, or the host cannot show the prompt, nothing is saved.',
+      'does not accept, or the host cannot show the prompt, nothing is saved. A Redirect rule\'s destination and a ' +
+      'Replace rule\'s from and to values are reviewed and accepted the same way.',
     inputSchema: schema,
     annotations: {
       title: 'Create Rule',
